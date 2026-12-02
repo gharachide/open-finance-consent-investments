@@ -1,0 +1,78 @@
+server:
+  # Porta principal: HTTPS com mTLS obrigatório (back-channel: PAR, token, APIs do Open Finance)
+  port: 8443
+  ssl:
+    enabled: ${MOCK_TLS_ENABLED:true}
+    bundle: mock-server
+    client-auth: need
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: mock-transmitter
+  jackson:
+    default-property-inclusion: non_null
+  ssl:
+    bundle:
+      pem:
+        mock-server:
+          keystore:
+            certificate: file:${PKI_DIR:certs}/mock-server.crt
+            private-key: file:${PKI_DIR:certs}/mock-server.key
+          truststore:
+            # Só aceita certificados de cliente emitidos pela AC raiz (no mundo real, a ICP-Brasil)
+            certificate: file:${PKI_DIR:certs}/ca.crt
+
+mock:
+  mtls-base-url: ${MOCK_MTLS_BASE_URL:https://localhost:8443}
+  public-base-url: ${MOCK_PUBLIC_BASE_URL:http://localhost:8081}
+  front-channel-base-url: ${MOCK_FRONT_CHANNEL_BASE_URL:${mock.public-base-url}}
+  front-channel-port: ${MOCK_FRONT_CHANNEL_PORT:8081}
+  clients:
+    ofci:
+      jwks-uri: ${OFCI_JWKS_URI:http://localhost:8080/.well-known/jwks.json}
+      redirect-uris:
+        - ${OFCI_REDIRECT_URI:http://localhost:8080/api/v1/consents/callback}
+      cnpj: "12345678000195"
+      # Webhooks de notificação (Pix Automático): o banco avisa, a iniciadora busca o estado via mTLS
+      webhook-base-url: ${OFCI_WEBHOOK_BASE_URL:http://localhost:8080}
+  payments:
+    processing-delay: ${MOCK_PAYMENTS_PROCESSING_DELAY:2s}
+    default-balance: 5000.00
+  banks:
+    - id: banco-a
+      name: Banco A
+      compe-code: "901"
+      cnpj: "11222333000181"
+    - id: banco-b
+      name: Banco B
+      compe-code: "902"
+      cnpj: "22333444000172"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        enabled: ${TRACING_EXPORT_ENABLED:false}
+
+logging:
+  pattern:
+    correlation: "[%X{traceId:-},%X{spanId:-},%X{fapiInteractionId:-}] "

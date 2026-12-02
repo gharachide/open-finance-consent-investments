@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Console legível em dev; com o profile "loki", os logs também vão para o Loki com labels e traceId. -->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+    <springProperty scope="context" name="appName" source="spring.application.name"/>
+    <springProperty scope="context" name="lokiUrl" source="loki.url" defaultValue="http://localhost:3100/loki/api/v1/push"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+    <springProfile name="loki">
+        <appender name="LOKI" class="com.github.loki4j.logback.Loki4jAppender">
+            <http>
+                <url>${lokiUrl}</url>
+            </http>
+            <labels>
+                app = ${appName}
+                level = %level
+            </labels>
+            <structuredMetadata>
+                traceId = %X{traceId:-}
+                spanId = %X{spanId:-}
+                fapiInteractionId = %X{fapiInteractionId:-}
+                bank = %X{bank:-}
+            </structuredMetadata>
+            <message class="com.github.loki4j.logback.JsonLayout"/>
+        </appender>
+        <root level="INFO">
+            <appender-ref ref="LOKI"/>
+        </root>
+    </springProfile>
+</configuration>

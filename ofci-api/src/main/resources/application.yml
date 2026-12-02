@@ -1,0 +1,93 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: ofci-api
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/ofci}
+    username: ${DATABASE_USER:ofci}
+    password: ${DATABASE_PASSWORD:ofci}
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  mvc:
+    problemdetails:
+      enabled: true
+  ssl:
+    bundle:
+      pem:
+        # Certificado de cliente do OFCI (no mundo real, emitido pela ICP-Brasil e registrado no Diretório)
+        ofci-client:
+          keystore:
+            certificate: file:${PKI_DIR:certs}/ofci-client.crt
+            private-key: file:${PKI_DIR:certs}/ofci-client.key
+          truststore:
+            certificate: file:${PKI_DIR:certs}/ca.crt
+
+ofci:
+  client-id: ofci
+  redirect-uri: ${OFCI_REDIRECT_URI:http://localhost:8080/api/v1/consents/callback}
+  directory:
+    url: ${OFCI_DIRECTORY_URL:http://localhost:8081/directory}
+    refresh-interval: 5m
+  security:
+    signing-key-path: ${OFCI_SIGNING_KEY_PATH:}
+    # Chave só para desenvolvimento. Em produção: OFCI_TOKEN_ENCRYPTION_KEY vindo de um cofre/KMS.
+    token-encryption-key: ${OFCI_TOKEN_ENCRYPTION_KEY:b2ZjaS1kZXYtb25seS1rZXktZG8tbm90LXVzZS0hISE=}
+  transmitter:
+    connect-timeout: 2s
+    read-timeout: 5s
+  lifecycle:
+    # Expira consentimentos vencidos e detecta revogações feitas no app do banco
+    sync-interval: ${OFCI_SYNC_INTERVAL:60s}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        ofci.transmitter.calls: true
+        ofci.consent.step: true
+        ofci.aggregation.step: true
+      slo:
+        ofci.transmitter.calls: 100ms,250ms,500ms,1s,2s,5s
+  observations:
+    key-values:
+      application: ${spring.application.name}
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        enabled: ${TRACING_EXPORT_ENABLED:false}
+
+logging:
+  pattern:
+    correlation: "[%X{traceId:-},%X{spanId:-},%X{fapiInteractionId:-}] "
+  level:
+    ofci.audit: INFO

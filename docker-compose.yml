@@ -1,0 +1,113 @@
+# Sobe tudo com: docker compose up --build
+# API http://localhost:8080/swagger-ui.html · Grafana http://localhost:3000 · Prometheus http://localhost:9090
+name: ofci
+
+x-java-service: &java-service
+  restart: unless-stopped
+  volumes: [certs:/certs:ro]
+
+services:
+  # Gera uma vez a AC raiz de desenvolvimento e os certificados (servidor, OFCI e um "intruso")
+  pki:
+    build:
+      context: .
+      target: pki
+    volumes: [certs:/certs]
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ofci
+      POSTGRES_USER: ofci
+      POSTGRES_PASSWORD: ofci
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ofci -d ofci"]
+      interval: 5s
+      retries: 10
+    volumes: [postgres-data:/var/lib/postgresql/data]
+
+  # Dois bancos fictícios + Diretório de participantes simulado.
+  # 8443: HTTPS com mTLS obrigatório (PAR, token, APIs). 8081: front-channel (tela de autorização, discovery, Diretório).
+  mock-transmitter:
+    <<: *java-service
+    build:
+      context: .
+      target: app
+      args: { MODULE: mock-transmitter }
+    depends_on:
+      pki: { condition: service_completed_successfully }
+    environment:
+      MOCK_MTLS_BASE_URL: https://mock-transmitter:8443
+      MOCK_PUBLIC_BASE_URL: http://mock-transmitter:8081
+      MOCK_FRONT_CHANNEL_BASE_URL: http://localhost:8081
+      OFCI_JWKS_URI: http://ofci-api:8080/.well-known/jwks.json
+      OFCI_REDIRECT_URI: http://localhost:8080/api/v1/consents/callback
+      OFCI_WEBHOOK_BASE_URL: http://ofci-api:8080
+      MOCK_PAYMENTS_PROCESSING_DELAY: 3s
+      SPRING_PROFILES_ACTIVE: loki
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      TRACING_EXPORT_ENABLED: "true"
+      OTLP_TRACING_ENDPOINT: http://tempo:4318/v1/traces
+    ports: ["8081:8081", "8443:8443"]
+
+  ofci-api:
+    <<: *java-service
+    build:
+      context: .
+      target: app
+      args: { MODULE: ofci-api }
+    depends_on:
+      pki: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      mock-transmitter: { condition: service_started }
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/ofci
+      OFCI_DIRECTORY_URL: http://mock-transmitter:8081/directory
+      OFCI_REDIRECT_URI: http://localhost:8080/api/v1/consents/callback
+      SPRING_PROFILES_ACTIVE: loki
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      TRACING_EXPORT_ENABLED: "true"
+      OTLP_TRACING_ENDPOINT: http://tempo:4318/v1/traces
+      OFCI_DIRECTORY_REFRESHINTERVAL: 30s
+    ports: ["8080:8080"]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --enable-feature=exemplar-storage
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+    ports: ["9090:9090"]
+
+  tempo:
+    image: grafana/tempo:2.8.2
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./observability/tempo/tempo.yml:/etc/tempo.yml:ro
+    ports: ["3200:3200", "4318:4318"]
+
+  loki:
+    image: grafana/loki:3.5.3
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports: ["3100:3100"]
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/ofci-open-finance.json
+      GF_FEATURE_TOGGLES_ENABLE: traceqlEditor
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus, tempo, loki]
+    ports: ["3000:3000"]
+
+volumes:
+  postgres-data:
+  certs:
