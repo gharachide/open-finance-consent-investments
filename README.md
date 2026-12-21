@@ -383,11 +383,6 @@ simplificado de propósito:
   informativa e **não é recomendação de investimento**.
 - Sem DCR/DCM no Diretório e sem CIBA. A liquidação é simulada: não há SPI nem DICT.
 
-## Sobre
-
-Criado por **Hara** ([@gharachide](https://github.com/gharachide)). Todo o código foi escrito do zero, com bancos e
-dados simulados.
-
 ## Licença
 
 [MIT](LICENSE). Os bancos, emissores, fundos e tickers que aparecem aqui são fictícios.
