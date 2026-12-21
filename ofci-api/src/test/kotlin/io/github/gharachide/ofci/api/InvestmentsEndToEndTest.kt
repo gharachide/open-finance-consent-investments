@@ -41,7 +41,7 @@ class InvestmentsEndToEndTest : EndToEndBase() {
         portfolio["sources"].map { it["status"].asText() } shouldBe listOf("OK", "OK")
         portfolio["positions"].size() shouldBe 12
         portfolio["byProduct"].map { it["key"].asText() } shouldContainExactlyInAnyOrder
-        listOf("RENDA_FIXA_BANCARIA", "RENDA_FIXA_CREDITO", "TESOURO_DIRETO", "FUNDOS", "RENDA_VARIAVEL")
+            listOf("RENDA_FIXA_BANCARIA", "RENDA_FIXA_CREDITO", "TESOURO_DIRETO", "FUNDOS", "RENDA_VARIAVEL")
         // Cada fatia é arredondada em 4 casas: a soma pode diferir de 1 por alguns décimos de milésimo.
         val shares = portfolio["byProduct"].sumOf { BigDecimal(it["share"].asText()) }
         ((shares - BigDecimal.ONE).abs() <= BigDecimal("0.0005")) shouldBe true
